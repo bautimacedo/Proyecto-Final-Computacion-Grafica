@@ -27,6 +27,7 @@ public:
 	// Busca el uniform por nombre y le manda el valor (glProgramUniform*, DSA).
 	void set_uniform(const std::string& nombre, const glm::mat4& m) const;
 	void set_uniform(const std::string& nombre, const glm::vec3& v) const;
+	void set_uniform(const std::string& nombre, float x) const;
 
 	// Libera el programa de la GPU. La llama el destructor.
 	void clear();

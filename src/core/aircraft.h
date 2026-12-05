@@ -14,6 +14,8 @@ struct RenderItem
 	const Mesh* mesh;
 	glm::mat4 model;
 	glm::vec3 color;
+	glm::vec3 especular;
+	float brillo;
 };
 
 // Compone varias primitivas (fuselaje, nariz, ala, cola) en un solo
@@ -43,10 +45,13 @@ public:
 	glm::vec3 arriba()   const { return glm::mat3(pose_) * glm::vec3(0.0f, 1.0f, 0.0f); }
 
 private:
-	// Mismo indice en las 3 listas = misma pieza (malla, matriz local, color).
+	// Mismo indice en las 5 listas = misma pieza (malla, matriz local, y los
+	// tres datos de su material: color, especular y brillo).
 	std::vector<Mesh> piezas_;
 	std::vector<glm::mat4> locales_;
 	std::vector<glm::vec3> colores_;
+	std::vector<glm::vec3> especulares_;
+	std::vector<float> brillos_;
 
 	glm::mat4 pose_{1.0f};
 };

@@ -60,18 +60,18 @@ static const char* fs_source =
     "uniform vec3 uColor;\n"
     "uniform vec3 uLuzDir;\n"
     "uniform vec3 uCamPos;\n"
+    "uniform vec3 uEspecular;\n"
+    "uniform float uBrillo;\n"
     "out vec4 FragColor;\n"
     "const float kAmbiente = 0.2;\n"
-    "const float kEspecular = 0.5;\n"
-    "const float kBrillo = 32.0;\n"
     "void main() {\n"
     "    vec3 N = normalize(vNormal);\n"
     "    vec3 L = normalize(uLuzDir);\n"
     "    vec3 V = normalize(uCamPos - vPosMundo);\n"
     "    vec3 R = reflect(-L, N);\n"
     "    float difusa = max(dot(N, L), 0.0);\n"
-    "    float espec = difusa > 0.0 ? pow(max(dot(R, V), 0.0), kBrillo) : 0.0;\n"
-    "    vec3 color = uColor * (kAmbiente + difusa) + vec3(kEspecular * espec);\n"
+    "    float espec = difusa > 0.0 ? pow(max(dot(R, V), 0.0), uBrillo) : 0.0;\n"
+    "    vec3 color = uColor * (kAmbiente + difusa) + uEspecular * espec;\n"
     "    FragColor = vec4(color, 1.0);\n" //Color resultante
     "}\n";
 
@@ -196,6 +196,8 @@ int main()
 		for (const RenderItem& item : items) {
 			shader.set_uniform("uModel", item.model);
 			shader.set_uniform("uColor", item.color);
+			shader.set_uniform("uEspecular", item.especular);
+			shader.set_uniform("uBrillo", item.brillo);
 			glBindVertexArray(item.mesh->vao());
 			glDrawElements(GL_TRIANGLES, item.mesh->count(), GL_UNSIGNED_INT, nullptr);
 		}

@@ -88,6 +88,12 @@ void Shader::set_uniform(const std::string& nombre, const glm::vec3& v) const
 	glProgramUniform3fv(program_, loc, 1, &v[0]);
 }
 
+void Shader::set_uniform(const std::string& nombre, float x) const
+{
+	const int loc = glGetUniformLocation(program_, nombre.c_str());
+	glProgramUniform1f(program_, loc, x);
+}
+
 void Shader::clear()
 {
 	if (program_) { glDeleteProgram(program_); program_ = 0; }
