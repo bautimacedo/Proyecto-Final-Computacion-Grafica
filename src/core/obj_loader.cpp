@@ -75,9 +75,9 @@ std::vector<ObjParte> cargar_obj(const std::string& ruta)
 
 	std::string linea;
 	while (std::getline(archivo, linea)) {
-		std::istringstream ss(linea);
-		std::string clave;
-		ss >> clave;
+		std::istringstream ss(linea); //lee la linea
+		std::string clave; //la primera palabra es la clave
+		ss >> clave; //la almacena
 
 		if (clave == "v") {
 			glm::vec3 p;
@@ -91,11 +91,11 @@ std::vector<ObjParte> cargar_obj(const std::string& ruta)
 			glm::vec2 uv;
 			ss >> uv.x >> uv.y;
 			uvs.push_back(uv);
-		} else if (clave == "mtllib") {
+		} else if (clave == "mtllib") { //abrir este catalogo de metariales
 			std::string nombre;
 			ss >> nombre;
 			materiales = leer_mtl(carpeta + nombre);
-		} else if (clave == "usemtl") {
+		} else if (clave == "usemtl") { //las proximas caras usan este material
 			std::string nombre;
 			ss >> nombre;
 			actual = parte_de(nombre);
@@ -109,7 +109,8 @@ std::vector<ObjParte> cargar_obj(const std::string& ruta)
 			const unsigned int base = static_cast<unsigned int>(malla.vertices.size());
 
 			// Cada esquina "pos/uv/normal" (numeros desde 1) pasa a ser un Vertex completo.
-			std::string esquina;
+			//Ya armamos los vertices de las caras
+			std::string esquina; //guarda "2/1/1"
 			unsigned int cantidad = 0;
 			while (ss >> esquina) {
 				int p = 0, t = 0, n = 0;
@@ -118,6 +119,7 @@ std::vector<ObjParte> cargar_obj(const std::string& ruta)
 				++cantidad;
 			}
 
+			//Armamos tirnauglos con vertices
 			// Triangulacion en abanico: n esquinas -> n-2 triangulos, todos desde la 1a.
 			for (unsigned int i = 1; i + 1 < cantidad; ++i) {
 				malla.indices.insert(malla.indices.end(), {base, base + i, base + i + 1});

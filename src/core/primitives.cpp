@@ -1,5 +1,6 @@
 #include "primitives.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace primitives {
@@ -81,6 +82,34 @@ MeshData cylinder(float radio, float largo, int gajos)
 	return data;
 }
 
+MeshData toro(float radio, float grosor, int gajos, int lados)
+{
+	MeshData data;
+
+	// Dos vueltas: u recorre el aro grande y v recorre el circulito del tubo.
+	for (int i = 0; i <= gajos; ++i) {
+		const float u = 2.0f * kPi * i / gajos;
+		const glm::vec3 afuera(std::cos(u), std::sin(u), 0.0f);	// del centro al tubo
+		for (int j = 0; j <= lados; ++j) {
+			const float v = 2.0f * kPi * j / lados;
+			const glm::vec3 normal = afuera * std::cos(v) + glm::vec3(0.0f, 0.0f, std::sin(v));
+			const glm::vec3 pos = afuera * radio + normal * grosor;
+			data.vertices.push_back({pos, normal, {float(i) / gajos, float(j) / lados}});
+		}
+	}
+
+	// Dos triangulos por cada cuadradito de la grilla (u, v).
+	for (int i = 0; i < gajos; ++i) {
+		for (int j = 0; j < lados; ++j) {
+			const unsigned int a = i * (lados + 1) + j;
+			const unsigned int b = a + lados + 1;	// mismo j, siguiente gajo
+			data.indices.insert(data.indices.end(), {a, b, b + 1, a, b + 1, a + 1});
+		}
+	}
+
+	return data;
+}
+
 MeshData cone(float radio, float altura, int gajos)
 {
 	MeshData data;
@@ -114,6 +143,45 @@ MeshData cone(float radio, float altura, int gajos)
 		data.indices.insert(data.indices.end(), {base + i, base + i + 1, apice + i});
 	}
 
+	return data;
+}
+
+//Terreno tiene N,Paso y le pasamos la Altura que involucra frecuencia, amplitud y semila
+MeshData terreno(int N, float paso, const Alturas& altura)
+{
+	MeshData data;
+	const int lado = N + 1;	// vertices por lado: hay N celdas, asi que N+1 puntos
+	data.vertices.reserve(lado * lado);
+	data.indices.reserve(N * N * 6);
+
+	// Altura de un vecino. En el borde no hay vecino afuera: se usa el del
+	// borde mismo (clamp), asi la normal nunca queda en cero.
+	auto h = [&](int i, int j) { return altura(std::clamp(i, 0, N), std::clamp(j, 0, N)); };
+
+	//Definimos la posicion,normal,uv de cada vertice
+	for (int i = 0; i <= N; ++i) {
+		for (int j = 0; j <= N; ++j) {
+			Vertex v;
+			v.position = glm::vec3(j * paso, altura(i, j), i * paso);
+			// Normal por diferencias centradas: cuanto sube el terreno hacia cada lado.
+			v.normal = glm::normalize(glm::vec3(h(i, j - 1) - h(i, j + 1),
+							    2.0f * paso,
+							    h(i - 1, j) - h(i + 1, j)));
+			v.tex_coords = glm::vec2(float(j) / N, float(i) / N);
+			data.vertices.push_back(v);
+		}
+	}
+
+	//Definimos los triangulos utilizando los vertices
+	auto idx = [lado](int i, int j) { return static_cast<unsigned int>(i * lado + j); };
+	for (int i = 0; i < N; ++i) {
+		for (int j = 0; j < N; ++j) {
+			const unsigned int a = idx(i, j),     b = idx(i, j + 1);
+			const unsigned int d = idx(i + 1, j), c = idx(i + 1, j + 1);
+			data.indices.insert(data.indices.end(), {a, d, c});
+			data.indices.insert(data.indices.end(), {a, c, b});
+		}
+	}
 	return data;
 }
 

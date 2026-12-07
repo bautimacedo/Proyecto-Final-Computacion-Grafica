@@ -1,4 +1,6 @@
-#include <cmath>            // sin
+#include <algorithm>        // min
+#include <cmath>            // abs
+#include <cstdio>           // printf
 #include <cstdlib>          // EXIT_FAILURE, EXIT_SUCCESS
 #include <iostream>
 #include <string>
@@ -10,11 +12,18 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <dlfdm/defines.h>
+#include <dlfdm/fdmsolver.h>
+#include <dlfdm/models/aircraft/jettrainer.h>
+
 #include "aircraft.h"
 #include "camera.h"
+#include "circuito.h"
+#include "hud.h"
 #include "mesh.h"
 #include "primitives.h"
 #include "shader.h"
+#include "texture.h"
 
 static const char* kWindowTitle     = "OpenGL template project";
 static constexpr int kWindowWidth   = 800;
@@ -62,8 +71,13 @@ static const char* fs_source =
     "uniform vec3 uCamPos;\n"
     "uniform vec3 uEspecular;\n"
     "uniform float uBrillo;\n"
+    "layout(binding = 0) uniform sampler2D uSuelo;\n" // textura del piso (unidad 0)
+    "uniform float uTesela;\n" // metros que cubre una repeticion de la textura; 0 = sin textura
     "out vec4 FragColor;\n"
     "const float kAmbiente = 0.2;\n"
+    "const vec3  kNieblaColor  = vec3(0.78, 0.83, 0.91);\n" // el celeste del horizonte del cielo
+    "const float kNieblaInicio = 500.0;\n"  // metros: mas cerca, nada de niebla
+    "const float kNieblaFin    = 6000.0;\n" // metros: mas lejos, todo niebla
     "void main() {\n"
     "    vec3 N = normalize(vNormal);\n"
     "    vec3 L = normalize(uLuzDir);\n"
@@ -71,16 +85,118 @@ static const char* fs_source =
     "    vec3 R = reflect(-L, N);\n"
     "    float difusa = max(dot(N, L), 0.0);\n"
     "    float espec = difusa > 0.0 ? pow(max(dot(R, V), 0.0), uBrillo) : 0.0;\n"
-    "    vec3 color = uColor * (kAmbiente + difusa) + uEspecular * espec;\n"
+    "    vec3 base = uColor;\n"
+    "    if (uTesela > 0.0) {\n" // piso: el color sale de la textura
+    "        vec2 uv = vPosMundo.xz / uTesela;\n" // cada uTesela metros, u y v suben 1
+    "        base = texture(uSuelo, uv).rgb;\n"
+    "    }\n"
+    "    vec3 color = base * (kAmbiente + difusa) + uEspecular * espec;\n"
+    // Niebla: cuanto mas lejos de la camara, mas se mezcla con el color del cielo.
+    "    float distancia = length(uCamPos - vPosMundo);\n"
+    "    float niebla = clamp((distancia - kNieblaInicio) / (kNieblaFin - kNieblaInicio), 0.0, 1.0);\n"
+    "    color = mix(color, kNieblaColor, niebla);\n"
     "    FragColor = vec4(color, 1.0);\n" //Color resultante
+    "}\n";
+
+// Shaders del cielo. Se dibuja un cubo chico centrado en la camara y cada
+// pixel del cubo busca su color en el cubemap usando como direccion la
+// posicion del propio cubo (desde el centro hacia afuera).
+static const char* vs_cielo_source =
+    "#version 460 core\n"
+    "layout(location = 0) in vec3 aPos;\n"
+    "uniform mat4 uView;\n" // la vista SIN la traslacion de la camara
+    "uniform mat4 uProjection;\n"
+    "out vec3 vDireccion;\n"
+    "void main() {\n"
+    "    vDireccion = aPos;\n" // hacia donde mira este punto del cubo
+    "    gl_Position = uProjection * uView * vec4(aPos, 1.0);\n"
+    "}\n";
+
+static const char* fs_cielo_source =
+    "#version 460 core\n"
+    "in vec3 vDireccion;\n"
+    "layout(binding = 1) uniform samplerCube uCielo;\n" // cubemap en la unidad 1
+    "out vec4 FragColor;\n"
+    "void main() {\n"
+    "    FragColor = texture(uCielo, vDireccion);\n" // color del cielo en esa direccion
     "}\n";
 
 // Direccion HACIA el sol, en coordenadas del mundo (el sol esta tan lejos
 // que todos los rayos son paralelos: alcanza con un vector fijo).
 static const glm::vec3 kLuzDir = glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f));
 
+// Unico lugar donde se pasa de los ejes del simulador (NED) a los de OpenGL.
+// Los signos menos de phi y psi solo acomodan el sentido de giro.
+static PoseGl to_world(const dlfdm::AircraftState& ned)
+{
+	PoseGl gl;
+	gl.posicion.x =  ned.inertial_position.y;	// este
+	gl.posicion.y = -ned.inertial_position.z;	// arriba = -abajo
+	gl.posicion.z = -ned.inertial_position.x;	// -norte
+	gl.phi   = -ned.phi;
+	gl.theta =  ned.theta;
+	gl.psi   = -ned.psi;
+	return gl;
+}
+
+// Acerca "valor" a "objetivo" avanzando como mucho "paso", sin pasarse.
+static float rampa(float valor, float objetivo, float paso)
+{
+	if (valor < objetivo) return std::min(valor + paso, objetivo);
+	return std::max(valor - paso, objetivo);
+}
+
+// Polling del teclado, una vez por cuadro: modifica los mandos del avion.
+// W/S elevador, A/D alerones, Q/E timon, Shift/Ctrl izquierdos motor.
+static void leer_controles(GLFWwindow* window, dlfdm::ControlInputs& c,
+			   const dlfdm::ControlInputs& trim, float dt)
+{
+	const float kMaximo = glm::radians(6.0f);	// recorrido a cada lado del trim
+	const float kIda    = glm::radians(12.0f);	// [rad/s] con la tecla apretada
+	const float kVuelta = glm::radians(24.0f);	// [rad/s] al soltarla
+	const float kMotor  = 0.3f;			// fraccion de potencia por segundo
+
+	auto tecla = [window](int k) { return glfwGetKey(window, k) == GLFW_PRESS ? 1.0f : 0.0f; };
+
+	// Cada eje vale -1, 0 o +1 segun las dos teclas. Signos: elevador + baja
+	// la nariz, aleron + baja el ala derecha, timon - lleva la nariz a la derecha.
+	const float cabeceo = tecla(GLFW_KEY_W) - tecla(GLFW_KEY_S);
+	const float alabeo  = tecla(GLFW_KEY_D) - tecla(GLFW_KEY_A);
+	const float guinada = tecla(GLFW_KEY_Q) - tecla(GLFW_KEY_E);
+	const float motor   = tecla(GLFW_KEY_LEFT_SHIFT) - tecla(GLFW_KEY_LEFT_CONTROL);
+
+	// Superficies: van hacia trim + desvio, y vuelven al trim al soltar.
+	c.elevator = rampa(c.elevator, trim.elevator + cabeceo * kMaximo,
+			   (cabeceo != 0.0f ? kIda : kVuelta) * dt);
+	c.aileron  = rampa(c.aileron, trim.aileron + alabeo * kMaximo,
+			   (alabeo != 0.0f ? kIda : kVuelta) * dt);
+	c.rudder   = rampa(c.rudder, trim.rudder + guinada * kMaximo,
+			   (guinada != 0.0f ? kIda : kVuelta) * dt);
+
+	// El motor no vuelve solo: queda donde se lo deja.
+	c.throttle = std::clamp(c.throttle + motor * kMotor * dt, 0.0f, 1.0f);
+}
+
 int main()
 {
+	// La imagen se lee del archivo antes de crear la ventana (no necesita
+	// OpenGL); si falla, se sale sin tener nada que limpiar.
+	Imagen imagen_pasto;
+	if (!cargar_imagen("assets/textures/grass.png", imagen_pasto)) {
+		return EXIT_FAILURE;
+	}
+
+	// Las 6 caras del cielo, en el orden que pide OpenGL para un cubemap:
+	// +X (derecha), -X (izquierda), +Y (arriba), -Y (abajo), +Z (frente), -Z (atras).
+	const char* kCarasCielo[6] = { "right", "left", "top", "bottom", "front", "back" };
+	Imagen imagenes_cielo[6];
+	for (int k = 0; k < 6; ++k) {
+		const std::string ruta = std::string("assets/textures/cielo/") + kCarasCielo[k] + ".png";
+		if (!cargar_imagen(ruta, imagenes_cielo[k], false)) {	// sin voltear
+			return EXIT_FAILURE;
+		}
+	}
+
 	 // Set error callback before initialization so we can be notified
 	glfwSetErrorCallback(error_callback);
 	
@@ -135,6 +251,10 @@ int main()
 	// 8. Creamos el shader (compila + linkea, con chequeo de logs)
 	Shader shader;
 	shader.compile_from_source(vs_source, fs_source);
+	Hud hud;
+	hud.init();
+	Shader shader_cielo;
+	shader_cielo.compile_from_source(vs_cielo_source, fs_cielo_source);
 
 	// 2-3. Practico 4: el avion arma sus propias mallas y matrices locales
 	// una sola vez en init(). update()/collect() se llaman cada cuadro.
@@ -142,14 +262,74 @@ int main()
 	avion.init();
 	std::vector<RenderItem> items;
 
-	glEnable(GL_DEPTH_TEST);
+	// Piso provisorio: un cuadrado horizontal en y = 0 (altura cero del
+	// simulador), de 100 km de lado, hecho con 2 triangulos.
+	const float kMedioLado = 50000.0f;
+	const glm::vec3 arriba(0.0f, 1.0f, 0.0f);
+	MeshData datos_piso;
+	datos_piso.vertices = {
+		{ {-kMedioLado, 0.0f, -kMedioLado}, arriba, {0.0f, 0.0f} },
+		{ { kMedioLado, 0.0f, -kMedioLado}, arriba, {1.0f, 0.0f} },
+		{ { kMedioLado, 0.0f,  kMedioLado}, arriba, {1.0f, 1.0f} },
+		{ {-kMedioLado, 0.0f,  kMedioLado}, arriba, {0.0f, 1.0f} },
+	};
+	datos_piso.indices = { 0, 2, 1,  0, 3, 2 };	// antihorario visto desde arriba
+	Mesh piso;
+	piso.load(datos_piso);
 
-	// Projection: la misma para las 3 camaras, solo cambia la View segun
-	// el modo. fov=45, near/far arbitrarios para esta escena chica.
-	const glm::mat4 projection = glm::perspective(
-		glm::radians(45.0f),
-		(float)kWindowWidth / (float)kWindowHeight,
-		0.1f, 100.0f);
+	// Cubo del cielo: de -1 a +1 (2 x 2 x 2), centrado en el origen. Solo importa
+	// hacia donde apunta cada punto, no el tamano.
+	Mesh cubo_cielo;
+	cubo_cielo.load(primitives::cube(2.0f, 2.0f, 2.0f));
+
+	// Terreno: grilla de 400 x 400 celdas de 25 m = 10 km de lado, con alturas
+	// de ruido. La malla va de (0,0) a (10000,10000); se corre medio lado para
+	// que el centro quede justo donde arranca el avion (0,0).
+	// Las alturas llegan a -368 m, asi que el piso plano de arriba se baja a
+	// -400 m: queda de fondo, por debajo del terreno, y no lo tapa.
+	const Alturas altura(1337, 0.01f, 800.0f);	// semilla, frecuencia, amplitud
+	Mesh terreno;
+	terreno.load(primitives::terreno(400, 25.0f, altura));
+	// El avion arranca a 5000 m (la unica condicion de equilibrio que trae el FDM,
+	// y su atmosfera depende de la altura), asi que en vez de bajar el avion se
+	// sube el terreno: su altura media queda a 4000 m sobre el nivel del mar y el
+	// avion vuela unos 1000 m por encima, donde el relieve se nota.
+	const float kAlturaSuelo = 4000.0f;
+	const glm::mat4 modelo_terreno = glm::translate(glm::mat4(1.0f), glm::vec3(-2500.0f, kAlturaSuelo, -5000.0f));
+	const glm::mat4 modelo_piso = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, kAlturaSuelo - 400.0f, 0.0f));
+
+	// Textura del piso: se sube a la GPU una sola vez.
+	const GLuint tex_pasto = subir_textura(imagen_pasto);
+
+	// Textura del cielo: las 6 caras suben juntas, como un solo cubemap.
+	const GLuint tex_cielo = subir_cubemap(imagenes_cielo);
+
+	// Aros del circuito: una sola malla, que se dibuja 5 veces.
+	Mesh aro;
+	aro.load(primitives::toro(circuito::kRadioAro, 12.0f, 48, 12));
+
+	//cuando llega a la variable K se termino la vuelta
+	int aro_siguiente = 0;
+	double t_ultimo_aro = -100.0;	// cuando se paso el ultimo aro (para el aviso)
+
+	// Simulador de vuelo
+	// Cada fdm.update() avanza el avion 1/120 s de vuelo.
+	dlfdm::FDMSolver fdm(dlfdm::jettrainer::load_model()); //se carga el modelo 
+	const dlfdm::TrimPoint trim = dlfdm::jettrainer::get_trim_condition(
+		dlfdm::jettrainer::TrimCondition::kISA5000TAS150);
+	fdm.setState(trim.state); //arranca en punto de equilibrio
+	dlfdm::ControlInputs controles = trim.controls;
+
+	// Acumulador de tiempo: desacopla los cuadros de pantalla (irregulares)
+	// de la fisica (pasos fijos de 1/120 s).
+	constexpr double kPasoFisica = 1.0 / 120.0;
+	constexpr double kMaxTiempoCuadro = 0.25; // evita la espiral si un cuadro se traba
+	double acumulador = 0.0;
+	const double t_inicio = glfwGetTime();
+	double t_anterior = t_inicio;
+	double t_ultimo_print = t_inicio;
+
+	glEnable(GL_DEPTH_TEST);
 
 	// Set GLFW callbacks
 	//glViewport(0, 0, kWindowWidth, kWindowHeight);
@@ -172,18 +352,71 @@ int main()
 		glClearColor(51.0f/256, 55.0f/256, 76.0f/256, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-		// 9. Practico 4: el avion cabecea solo (nariz sube y baja) para
-		// mostrar que todas las piezas giran juntas, alrededor del mismo
-		// punto de referencia (no cada una por su lado).
-		float angulo_cabeceo = std::sin((float)glfwGetTime()) * 30.0f;
-		avion.update(glm::vec3(0.0f, 0.0f, 0.0f), angulo_cabeceo);
+		// Fisica: se suma el tiempo real de este cuadro al acumulador y se
+		// avanza el simulador tantos pasos de 1/120 s como entren.
+		const double t_ahora = glfwGetTime();
+		const double dt_cuadro = std::min(t_ahora - t_anterior, kMaxTiempoCuadro);
+		acumulador += dt_cuadro;
+		t_anterior = t_ahora;
+
+		// Teclado: actualiza los mandos antes de avanzar la fisica.
+		leer_controles(window, controles, trim.controls, (float)dt_cuadro);
+
+		while (acumulador >= kPasoFisica) {
+			fdm.update(controles);
+			acumulador -= kPasoFisica;
+		}
+
+		// Comprobacion por consola (1 vez por segundo): el tiempo simulado
+		// tiene que seguir de cerca al tiempo real.
+		if (t_ahora - t_ultimo_print >= 1.0) {
+			t_ultimo_print = t_ahora;
+			std::printf("tiempo real = %5.2f s   tiempo simulado = %5.2f s   norte = %7.1f m\n",
+				    t_ahora - t_inicio, fdm.get_sim_time(),
+				    fdm.getState().inertial_position.x);
+		}
+
+		// La pose del avion sale del estado actual del simulador.
+		avion.update(to_world(fdm.getState()));
+
+		// Circuito: solo cuenta el aro que toca; los otros se ignoran.
+		if (aro_siguiente < circuito::kCantidadAros &&
+		    circuito::dentro_del_aro(aro_siguiente, avion.posicion())) {
+			++aro_siguiente;
+			t_ultimo_aro = glfwGetTime();
+			std::printf("Aro %d/%d atravesado\n", aro_siguiente, circuito::kCantidadAros);
+		}
 
 		// Camara: se recalcula cada cuadro a partir de donde esta el avion
 		// AHORA (ya actualizado arriba). View es la unica que cambia segun
-		// el modo; Projection es siempre la misma (se armo antes del loop).
+		// el modo.
 		const ViewParams vp = camara_para(g_modo_camara, avion.posicion(),
 						   avion.adelante(), avion.arriba());
 		const glm::mat4 view = glm::lookAt(vp.eye, vp.center, vp.up);
+
+		// Projection: la misma para las 3 camaras. Se arma en cada cuadro con
+		// el tamaño actual de la ventana, para que la imagen no se estire al
+		// agrandarla (max evita dividir por cero si esta minimizada).
+		// fov=45, far grande para ver el suelo desde 5000 m.
+		int ancho_px = 0, alto_px = 0;
+		glfwGetFramebufferSize(window, &ancho_px, &alto_px);
+		const glm::mat4 projection = glm::perspective(
+			glm::radians(45.0f),
+			float(ancho_px) / float(std::max(alto_px, 1)),
+			0.5f, 50000.0f);
+
+		// Cielo: se dibuja PRIMERO. La vista pierde la traslacion (mat3 se
+		// queda solo con la rotacion), asi el cubo siempre esta centrado en el
+		// ojo y el cielo no se acerca al volar. Sin escribir profundidad
+		// (DepthMask false) todo lo que se dibuje despues lo tapa.
+		glDepthMask(GL_FALSE);
+		shader_cielo.use();
+		shader_cielo.set_uniform("uView", glm::mat4(glm::mat3(view)));
+		shader_cielo.set_uniform("uProjection", projection);
+		glBindTextureUnit(1, tex_cielo);
+		glBindVertexArray(cubo_cielo.vao());
+		glDrawElements(GL_TRIANGLES, cubo_cielo.count(), GL_UNSIGNED_INT, nullptr);
+		glDepthMask(GL_TRUE);
 
 		items.clear();
 		avion.collect(items);
@@ -193,6 +426,7 @@ int main()
 		shader.set_uniform("uProjection", projection);
 		shader.set_uniform("uLuzDir", kLuzDir);
 		shader.set_uniform("uCamPos", vp.eye);
+		shader.set_uniform("uTesela", 0.0f);	// el avion no lleva textura
 		for (const RenderItem& item : items) {
 			shader.set_uniform("uModel", item.model);
 			shader.set_uniform("uColor", item.color);
@@ -201,11 +435,75 @@ int main()
 			glBindVertexArray(item.mesh->vao());
 			glDrawElements(GL_TRIANGLES, item.mesh->count(), GL_UNSIGNED_INT, nullptr);
 		}
+
+		// Aros: misma malla; cambian el uModel y el color segun el estado:
+		// celeste = ya pasado, naranja = el que toca, gris = todavia no.
+		glBindVertexArray(aro.vao());
+		for (int k = 0; k < circuito::kCantidadAros; ++k) {
+			glm::vec3 color(0.55f);					// gris
+			if (k < aro_siguiente)  color = glm::vec3(0.2f, 0.7f, 1.0f);	// celeste
+			if (k == aro_siguiente) color = glm::vec3(1.0f, 0.55f, 0.0f);	// naranja
+			shader.set_uniform("uColor", color);
+			shader.set_uniform("uModel", circuito::modelo_aro(k));
+			glDrawElements(GL_TRIANGLES, aro.count(), GL_UNSIGNED_INT, nullptr);
+		}
+
+		// Piso de fondo y terreno: no se mueven, y comparten textura y uniforms;
+		// solo cambian la malla y el uModel.
+		shader.set_uniform("uColor", glm::vec3(1.0f));	// el color lo da la textura
+		shader.set_uniform("uEspecular", glm::vec3(0.0f));
+		shader.set_uniform("uBrillo", 1.0f);
+		shader.set_uniform("uTesela", 50.0f);		// la foto se repite cada 50 m
+		glBindTextureUnit(0, tex_pasto);		// "para este dibujo, usa esta textura"
+		shader.set_uniform("uModel", modelo_piso);
+		glBindVertexArray(piso.vao());
+		glDrawElements(GL_TRIANGLES, piso.count(), GL_UNSIGNED_INT, nullptr);
+		shader.set_uniform("uModel", modelo_terreno);
+		glBindVertexArray(terreno.vao());
+		glDrawElements(GL_TRIANGLES, terreno.count(), GL_UNSIGNED_INT, nullptr);
+
+		// HUD: segunda pasada, despues de toda la escena 3D.
+		// Datos del simulador pasados a unidades de aviacion (como en el ejemplo
+		// de la catedra): 1 m/s = 1,944 nudos y 1 m = 3,281 pies. En NED la z
+		// apunta hacia abajo, por eso la altitud es -z.
+		const dlfdm::AircraftState& estado = fdm.getState();
+		DatosHud datos;
+		datos.velocidad_kt = glm::length(estado.body_velocity) * 1.944f;
+		datos.altitud_ft = -estado.inertial_position.z * 3.281f;
+		datos.cabeceo = estado.theta;
+		datos.alabeo = estado.phi;
+		datos.aros_pasados = aro_siguiente;
+		datos.aros_total = circuito::kCantidadAros;
+		// Aviso: "ARO n OK" durante 2 s; al terminar, queda fijo.
+		if (aro_siguiente == circuito::kCantidadAros)
+			datos.aviso = "CIRCUITO COMPLETO";
+		else if (glfwGetTime() - t_ultimo_aro < 2.0)
+			datos.aviso = "ARO " + std::to_string(aro_siguiente) + " OK";
+
+		// Flecha al proximo aro (si queda alguno).
+		if (aro_siguiente < circuito::kCantidadAros) {
+			const glm::vec3 aro_mundo = circuito::centro_aro(aro_siguiente);
+			// Mismo camino que un vertice: con view queda relativo a la camara
+			// (x derecha, y arriba); con projection, en la pantalla (NDC, -1 a 1).
+			const glm::vec4 aro_camara = view * glm::vec4(aro_mundo, 1.0f);
+			const glm::vec4 aro_clip = projection * aro_camara;
+			const bool en_pantalla = aro_clip.w > 0.0f &&
+						 std::abs(aro_clip.x / aro_clip.w) < 1.0f &&
+						 std::abs(aro_clip.y / aro_clip.w) < 1.0f;
+			const glm::vec2 lado(aro_camara.x, aro_camara.y);	// cuanto a la derecha y arriba
+			datos.mostrar_flecha = !en_pantalla && glm::length(lado) > 0.001f;
+			if (datos.mostrar_flecha)
+				datos.flecha_dir = glm::normalize(lado);
+			datos.distancia_aro = glm::distance(avion.posicion(), aro_mundo);
+		}
+		hud.dibujar(ancho_px, alto_px, datos);
 		
 		// check and call events and swap the buffers
 		glfwSwapBuffers(window);
 		glfwPollEvents();
 	}
+	glDeleteTextures(1, &tex_pasto);
+	glDeleteTextures(1, &tex_cielo);
 	} // fin del bloque RAII: shader y avion ya liberaron sus recursos GPU
 
 	// Clean resources before close

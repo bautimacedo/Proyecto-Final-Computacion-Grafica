@@ -23,13 +23,20 @@ struct RenderItem
 // calculan una sola vez en init(). La matriz de "pose" (donde esta y
 // hacia donde mira el avion completo) se recalcula en cada cuadro con
 // update().
+
+// Pose del avion ya expresada en los ejes de la escena (OpenGL).
+struct PoseGl {
+	glm::vec3 posicion;	// x = este, y = arriba, z = -norte
+	float phi, theta, psi;	// alabeo, cabeceo, guinada [rad]
+};
+
 class Aircraft
 {
 public:
 	void init();
 
-	// angulo_cabeceo: rotacion de la nariz hacia arriba/abajo, en grados.
-	void update(const glm::vec3& posicion, float angulo_cabeceo);
+	// Arma pose_ a partir de la posicion y la actitud del avion.
+	void update(const PoseGl& pose);
 
 	// Agrega una RenderItem por pieza, con model = pose * local.
 	void collect(std::vector<RenderItem>& items) const;
@@ -37,11 +44,11 @@ public:
 	// Para la camara: posicion del avion, y hacia donde apuntan su nariz
 	// ("adelante") y su dorso ("arriba") en coordenadas del mundo. Se
 	// derivan de pose_: la traslacion es la 4ta columna, y adelante/arriba
-	// salen de rotar los ejes locales (0,0,1) y (0,1,0) con la PARTE DE
+	// salen de rotar los ejes locales (0,0,-1) y (0,1,0) con la PARTE DE
 	// ROTACION de pose_ (por eso mat3: descarta la traslacion, un vector
 	// de direccion no se traslada).
 	glm::vec3 posicion() const { return glm::vec3(pose_[3]); }
-	glm::vec3 adelante() const { return glm::mat3(pose_) * glm::vec3(0.0f, 0.0f, 1.0f); }
+	glm::vec3 adelante() const { return glm::mat3(pose_) * glm::vec3(0.0f, 0.0f, -1.0f); }
 	glm::vec3 arriba()   const { return glm::mat3(pose_) * glm::vec3(0.0f, 1.0f, 0.0f); }
 
 private:

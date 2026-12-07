@@ -4,16 +4,16 @@ namespace {
 
 constexpr glm::vec3 kArribaMundo(0.0f, 1.0f, 0.0f);
 
-// Offsets relativos al avion, en unidades del mundo (mismas unidades que
-// kLargoFuselaje en aircraft.cpp). Se ajustan a ojo mirando el resultado.
-constexpr float kCabinaAdelante = 1.0f;
-constexpr float kCabinaArriba   = 0.3f;
+// Offsets relativos al avion, en metros (1 unidad = 1 m). Se ajustan a ojo
+// mirando el resultado.
+constexpr float kCabinaAdelante = 2.4f;
+constexpr float kCabinaArriba   = 0.7f;
 
-constexpr float kChaseDetras = 6.0f;
-constexpr float kChaseArriba = 2.0f;
+constexpr float kChaseDetras = 14.0f;
+constexpr float kChaseArriba = 5.0f;
 
-constexpr float kLateralCostado = 8.0f;
-constexpr float kLateralArriba  = 1.5f;
+constexpr float kLateralCostado = 19.0f;
+constexpr float kLateralArriba  = 3.5f;
 
 } // namespace
 

@@ -16,7 +16,9 @@ INC_DIRS = \
     $(GLAD_INC_DIRS) \
     $(DLFDM_INC_DIRS) \
     ./src \
-    ./src/core
+    ./src/core \
+    ./third_party/stb \
+    ./third_party/FastNoiseLite
 
 # ------------------------------------------------------------------------------
 # Configurar dirs de librerias externas y dirs locales al proyecto
@@ -30,7 +32,9 @@ INC_DIRS = \
 LIB_DIRS = \
     $(GLAD_LIB_DIRS) \
     $(DLFDM_LIB_DIRS) \
-    ./src/core
+    ./src/core \
+    ./third_party/stb \
+    ./third_party/FastNoiseLite
 
 # ------------------------------------------------------------------------------
 # Dir del main de la aplicación y nombre del archivo de código fuente
