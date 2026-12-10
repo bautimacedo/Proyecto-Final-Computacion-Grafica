@@ -15,7 +15,7 @@ enum class CameraMode {
 struct ViewParams {
 	glm::vec3 eye; //Posicion de la camara
 	glm::vec3 center; //Punto hacia donde mira
-	glm::vec3 up; //Vector look up
+	glm::vec3 up; //Vector up
 };
 
 // Dado el estado actual del avion (posicion, hacia donde apunta su nariz y

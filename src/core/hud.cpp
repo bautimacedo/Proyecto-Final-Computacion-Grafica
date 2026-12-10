@@ -77,7 +77,7 @@ void Hud::texto(glm::vec2 pos, const std::string& s, float escala)
 //Un numero con su recuadro (4 lineas) y su unidad arriba
 void Hud::indicador(glm::vec2 pos, float valor, const std::string& unidad)
 {
-	const float ancho = 100.0f, alto = 30.0f;
+	const float ancho = 100.0f, alto = 30.0f; //tamaño fijo
 	linea(pos, pos + glm::vec2(ancho, 0.0f));
 	linea(pos + glm::vec2(ancho, 0.0f), pos + glm::vec2(ancho, alto));
 	linea(pos + glm::vec2(ancho, alto), pos + glm::vec2(0.0f, alto));
@@ -87,6 +87,7 @@ void Hud::indicador(glm::vec2 pos, float valor, const std::string& unidad)
 	texto(pos + glm::vec2(0.0f, alto + 20.0f), unidad, 2.0f);
 }
 
+//Centro de pantalla, alto en pixeles, cabeceo/alaveo en radianes
 void Hud::horizonte(glm::vec2 centro, int alto, float cabeceo, float alabeo)
 {
 	// El alabeo inclina el dibujo: cada punto sale de un triangulo rectangulo,
@@ -101,12 +102,12 @@ void Hud::horizonte(glm::vec2 centro, int alto, float cabeceo, float alabeo)
 	for (int grados = -60; grados <= 60; grados += 5) {
 
 		//Calculamos D en pixeles, distancia entre el horizonte y donde estamos mirando.
+		//D = Focal (ady) * Tangente(angulo) -> Sacamos la distancia que seria el Opuesto
 		const float d = focal * std::tan(glm::radians(float(grados)) - cabeceo);
-		if (std::abs(d) > 160.0f)
+		if (std::abs(d) > 160.0f) //Para no dibujar todos los grados
 			continue;	// queda fuera de la zona central
 
-		// Medio de la marca: a "d" del centro, perpendicular a las rayitas
-		// (el mismo triangulo girado 90 grados, por eso se cruzan seno y coseno).
+		//El centro de la marca
 		const glm::vec2 m(centro.x - d * seno, centro.y + d * coseno);
 
 		const float largo = (grados == 0) ? 130.0f : 70.0f;
@@ -119,10 +120,11 @@ void Hud::horizonte(glm::vec2 centro, int alto, float cabeceo, float alabeo)
 		const float by = largo * seno;
 
 		// Rayita derecha: se suman los desplazamientos. Izquierda: se restan.
+		//Linea: (M+A,M+B)
 		linea(glm::vec2(m.x + ax, m.y + ay), glm::vec2(m.x + bx, m.y + by));
 		linea(glm::vec2(m.x - ax, m.y - ay), glm::vec2(m.x - bx, m.y - by));
 
-		if (grados != 0) {
+		if (grados != 0) { //El horizonte no lleva numero
 			// El numero va 12 px despues del punto B de la derecha.
 			const float tx = m.x + (largo + 12.0f) * coseno - 8.0f;
 			const float ty = m.y + (largo + 12.0f) * seno + 7.0f;
@@ -154,7 +156,7 @@ void Hud::dibujar(int ancho, int alto, const DatosHud& datos)
 	triangulos_.clear();
 
 	//Crosshair (son 4 lineas)
-	const glm::vec2 c(ancho * 0.5f, alto * 0.5f);
+	const glm::vec2 c(ancho * 0.5f, alto * 0.5f); //Centro de pantalla
 	linea(c + glm::vec2(-24.0f, 0.0f), c + glm::vec2(-8.0f, 0.0f));
 	linea(c + glm::vec2(  8.0f, 0.0f), c + glm::vec2(24.0f, 0.0f));
 	linea(c + glm::vec2(0.0f, -24.0f), c + glm::vec2(0.0f, -8.0f));

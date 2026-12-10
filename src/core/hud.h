@@ -15,11 +15,11 @@ struct DatosHud
 {
 	float velocidad_kt;	// nudos
 	float altitud_ft;	// pies sobre el nivel del mar
-	float cabeceo;		// theta [rad], positivo = nariz arriba
-	float alabeo;		// phi [rad], positivo = ala derecha abajo
+	float cabeceo;		// theta [rad]
+	float alabeo;		// phi [rad]
 	int aros_pasados;	// cuantos aros del circuito ya se atravesaron
 	int aros_total;
-	std::string aviso;	// mensaje grande arriba (vacio = no se muestra)
+	std::string aviso;	// mensaje grande arriba
 	bool mostrar_flecha = false;	// el proximo aro esta fuera de la pantalla
 	glm::vec2 flecha_dir;		// hacia donde apunta, en la pantalla (largo 1)
 	float distancia_aro = 0.0f;	// metros hasta el proximo aro

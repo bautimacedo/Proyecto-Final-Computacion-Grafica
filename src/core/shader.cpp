@@ -4,23 +4,23 @@
 #include <string>
 
 namespace {
-
+//             VERTEX o F ,  String GLSL , Mensaje de error
 GLuint compile(GLenum type, const char* src, const char* label)
 {
-	GLuint shader = glCreateShader(type);
-	glShaderSource(shader, 1, &src, nullptr);
-	glCompileShader(shader);
+	GLuint shader = glCreateShader(type); //crea el shader vacio
+	glShaderSource(shader, 1, &src, nullptr); //asigna la source
+	glCompileShader(shader); //compila
 
 	GLint ok = 0;
-	glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+	glGetShaderiv(shader, GL_COMPILE_STATUS, &ok); //chequea si compilo bien
 	if (!ok) {
 		GLint largo = 0;
-		glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &largo);
-		std::string log(largo, '\0');
+		glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &largo); //cuanto mide mensaje de error
+		std::string log(largo, '\0'); //reservar 
 		glGetShaderInfoLog(shader, largo, nullptr, log.data());
-		std::cout << label << ": " << log << std::endl;
+		std::cout << label << ": " << log << std::endl; //imprimir
 	}
-	return shader;
+	return shader; //devolver el numero 
 }
 
 } // namespace
@@ -47,12 +47,12 @@ Shader& Shader::operator=(Shader&& other) noexcept
 
 void Shader::compile_from_source(const char* vs_src, const char* fs_src)
 {
-	clear();
+	clear(); //si ya habia uno borrarlo
 
 	GLuint vs = compile(GL_VERTEX_SHADER, vs_src, "Vertex shader");
 	GLuint fs = compile(GL_FRAGMENT_SHADER, fs_src, "Fragment shader");
 
-	program_ = glCreateProgram();
+	program_ = glCreateProgram(); //Lo creas  y vinculas el vs,fs
 	glAttachShader(program_, vs);
 	glAttachShader(program_, fs);
 	glLinkProgram(program_);
@@ -73,7 +73,7 @@ void Shader::compile_from_source(const char* vs_src, const char* fs_src)
 
 void Shader::use() const
 {
-	glUseProgram(program_);
+	glUseProgram(program_); //Los proximos draws usan este programa.
 }
 
 void Shader::set_uniform(const std::string& nombre, const glm::mat4& m) const

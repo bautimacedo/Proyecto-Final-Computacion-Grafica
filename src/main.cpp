@@ -49,16 +49,16 @@ static const char* vs_source =
     "layout(location = 0) in vec3 aPos;\n"
     "layout(location = 1) in vec3 aNormal;\n"
     "layout(location = 2) in vec2 aTexCoords;\n"
-    "uniform mat4 uModel;\n"
+    "uniform mat4 uModel;\n" 
     "uniform mat4 uView;\n"
     "uniform mat4 uProjection;\n"
     "out vec3 vNormal;\n" //normal rotada salida a prox paso
     "out vec3 vPosMundo;\n" //posicion del mundo salida a prox paso
     "void main() {\n"
-    "    vec4 mundo = uModel * vec4(aPos, 1.0);\n"
-    "    vNormal = mat3(uModel) * aNormal;\n"
-    "    vPosMundo = vec3(mundo);\n"
-    "    gl_Position = uProjection * uView * mundo;\n"
+    "    vec4 mundo = uModel * vec4(aPos, 1.0);\n" //posicion del vertice en el mundo
+    "    vNormal = mat3(uModel) * aNormal;\n" //levamos la normal al mundo
+    "    vPosMundo = vec3(mundo);\n" //La copiamos a la salida (vPos es out)
+    "    gl_Position = uProjection * uView * mundo;\n" //posicion en pantalla
     "}\n";
 
 //Fragment Shader, dado el triangulo (Post Rasterizacion) se define el color de los pixeles internos del rtiangulo
@@ -92,9 +92,10 @@ static const char* fs_source =
     "    }\n"
     "    vec3 color = base * (kAmbiente + difusa) + uEspecular * espec;\n"
     // Niebla: cuanto mas lejos de la camara, mas se mezcla con el color del cielo.
-    "    float distancia = length(uCamPos - vPosMundo);\n"
+    "    float distancia = length(uCamPos - vPosMundo);\n" //A cuantos mts de la camara esta el pixel
+	//Cuantos metros esta dentro del tramo / lo que mide el tramo entero = 0.50, esta en el 50% del tramo, por lo tanto 50% de niebla
     "    float niebla = clamp((distancia - kNieblaInicio) / (kNieblaFin - kNieblaInicio), 0.0, 1.0);\n"
-    "    color = mix(color, kNieblaColor, niebla);\n"
+    "    color = mix(color, kNieblaColor, niebla);\n" //Interpolacion lineal
     "    FragColor = vec4(color, 1.0);\n" //Color resultante
     "}\n";
 
@@ -103,19 +104,19 @@ static const char* fs_source =
 // posicion del propio cubo (desde el centro hacia afuera).
 static const char* vs_cielo_source =
     "#version 460 core\n"
-    "layout(location = 0) in vec3 aPos;\n"
+    "layout(location = 0) in vec3 aPos;\n" //Posicion de un vertice del cubo
     "uniform mat4 uView;\n" // la vista SIN la traslacion de la camara
     "uniform mat4 uProjection;\n"
     "out vec3 vDireccion;\n"
     "void main() {\n"
-    "    vDireccion = aPos;\n" // hacia donde mira este punto del cubo
+    "    vDireccion = aPos;\n" //Hacia donde mira un punto
     "    gl_Position = uProjection * uView * vec4(aPos, 1.0);\n"
     "}\n";
 
 static const char* fs_cielo_source =
     "#version 460 core\n"
     "in vec3 vDireccion;\n"
-    "layout(binding = 1) uniform samplerCube uCielo;\n" // cubemap en la unidad 1
+    "layout(binding = 1) uniform samplerCube uCielo;\n" //Carga el cubemap
     "out vec4 FragColor;\n"
     "void main() {\n"
     "    FragColor = texture(uCielo, vDireccion);\n" // color del cielo en esa direccion
@@ -151,9 +152,9 @@ static float rampa(float valor, float objetivo, float paso)
 static void leer_controles(GLFWwindow* window, dlfdm::ControlInputs& c,
 			   const dlfdm::ControlInputs& trim, float dt)
 {
-	const float kMaximo = glm::radians(6.0f);	// recorrido a cada lado del trim
-	const float kIda    = glm::radians(12.0f);	// [rad/s] con la tecla apretada
-	const float kVuelta = glm::radians(24.0f);	// [rad/s] al soltarla
+	const float kMaximo = glm::radians(6.0f);	//Cuanto puede rotar como maximo la superficie de control
+	const float kIda    = glm::radians(12.0f);	//velocidad al apretar
+	const float kVuelta = glm::radians(24.0f);	//velocidad al soltar
 	const float kMotor  = 0.3f;			// fraccion de potencia por segundo
 
 	auto tecla = [window](int k) { return glfwGetKey(window, k) == GLFW_PRESS ? 1.0f : 0.0f; };
@@ -181,7 +182,7 @@ int main()
 {
 	// La imagen se lee del archivo antes de crear la ventana (no necesita
 	// OpenGL); si falla, se sale sin tener nada que limpiar.
-	Imagen imagen_pasto;
+	Imagen imagen_pasto;  //disco -> PC
 	if (!cargar_imagen("assets/textures/grass.png", imagen_pasto)) {
 		return EXIT_FAILURE;
 	}
@@ -248,13 +249,14 @@ int main()
 	// RAII: shader y malla se liberan solas al salir de este bloque,
 	// antes de destruir el contexto de OpenGL (antes de glfwTerminate).
 	{
-	// 8. Creamos el shader (compila + linkea, con chequeo de logs)
+	//el shader compila + linkea
 	Shader shader;
 	shader.compile_from_source(vs_source, fs_source);
-	Hud hud;
-	hud.init();
 	Shader shader_cielo;
 	shader_cielo.compile_from_source(vs_cielo_source, fs_cielo_source);
+
+	Hud hud;
+	hud.init();
 
 	// 2-3. Practico 4: el avion arma sus propias mallas y matrices locales
 	// una sola vez en init(). update()/collect() se llaman cada cuadro.
@@ -289,7 +291,7 @@ int main()
 	// -400 m: queda de fondo, por debajo del terreno, y no lo tapa.
 	const Alturas altura(1337, 0.01f, 800.0f);	// semilla, frecuencia, amplitud
 	Mesh terreno;
-	terreno.load(primitives::terreno(400, 25.0f, altura));
+	terreno.load(primitives::terreno(800, 25.0f, altura));
 	// El avion arranca a 5000 m (la unica condicion de equilibrio que trae el FDM,
 	// y su atmosfera depende de la altura), asi que en vez de bajar el avion se
 	// sube el terreno: su altura media queda a 4000 m sobre el nivel del mar y el
@@ -334,30 +336,22 @@ int main()
 	// Set GLFW callbacks
 	//glViewport(0, 0, kWindowWidth, kWindowHeight);
 	glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-
-	// Configure sync with monitor
-    // interval: the number of screen updates to wait from the time
-    // glfwSwapBuffers was called before swapping the buffers and returning.
-	// 0 -> run at code speed (don't sync to monitor)
-	// 1 -> sync with motinor refresh rate (code run at monitor refresh rate)
-    // 2 -> sync with half monitor refresh rate (code run at half monitor
-    //      refresh rate)
 	glfwSwapInterval(1);
 	
-	while(!glfwWindowShouldClose(window)){
+	while(!glfwWindowShouldClose(window)){ //CADA VUELTA ES UN FRAME
 		// input
-		processInput(window);
+		processInput(window); //Modo de ventana
 
-		// rendering commands here
+		//Pintamos la escena de azul
 		glClearColor(51.0f/256, 55.0f/256, 76.0f/256, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 		// Fisica: se suma el tiempo real de este cuadro al acumulador y se
 		// avanza el simulador tantos pasos de 1/120 s como entren.
-		const double t_ahora = glfwGetTime();
-		const double dt_cuadro = std::min(t_ahora - t_anterior, kMaxTiempoCuadro);
-		acumulador += dt_cuadro;
-		t_anterior = t_ahora;
+		const double t_ahora = glfwGetTime(); //que hora es
+		const double dt_cuadro = std::min(t_ahora - t_anterior, kMaxTiempoCuadro); //cuanto duro el frame
+		acumulador += dt_cuadro; //sumar tiempo del frame al acumulador
+		t_anterior = t_ahora; //actualiamos
 
 		// Teclado: actualiza los mandos antes de avanzar la fisica.
 		leer_controles(window, controles, trim.controls, (float)dt_cuadro);
@@ -368,7 +362,6 @@ int main()
 		}
 
 		// Comprobacion por consola (1 vez por segundo): el tiempo simulado
-		// tiene que seguir de cerca al tiempo real.
 		if (t_ahora - t_ultimo_print >= 1.0) {
 			t_ultimo_print = t_ahora;
 			std::printf("tiempo real = %5.2f s   tiempo simulado = %5.2f s   norte = %7.1f m\n",
@@ -379,7 +372,7 @@ int main()
 		// La pose del avion sale del estado actual del simulador.
 		avion.update(to_world(fdm.getState()));
 
-		// Circuito: solo cuenta el aro que toca; los otros se ignoran.
+		//Chequeas si quedan aros, en ese caso comparas la posicion del avion con la del siguiente aro
 		if (aro_siguiente < circuito::kCantidadAros &&
 		    circuito::dentro_del_aro(aro_siguiente, avion.posicion())) {
 			++aro_siguiente;
@@ -388,10 +381,10 @@ int main()
 		}
 
 		// Camara: se recalcula cada cuadro a partir de donde esta el avion
-		// AHORA (ya actualizado arriba). View es la unica que cambia segun
-		// el modo.
 		const ViewParams vp = camara_para(g_modo_camara, avion.posicion(),
 						   avion.adelante(), avion.arriba());
+
+		//Traslada todo para que la camara quede en el origen
 		const glm::mat4 view = glm::lookAt(vp.eye, vp.center, vp.up);
 
 		// Projection: la misma para las 3 camaras. Se arma en cada cuadro con
@@ -399,35 +392,36 @@ int main()
 		// agrandarla (max evita dividir por cero si esta minimizada).
 		// fov=45, far grande para ver el suelo desde 5000 m.
 		int ancho_px = 0, alto_px = 0;
-		glfwGetFramebufferSize(window, &ancho_px, &alto_px);
-		const glm::mat4 projection = glm::perspective(
-			glm::radians(45.0f),
-			float(ancho_px) / float(std::max(alto_px, 1)),
-			0.5f, 50000.0f);
+		glfwGetFramebufferSize(window, &ancho_px, &alto_px); //Cuanto mide la ventana
+		const glm::mat4 projection = glm::perspective( //Armar matriz de perspectiva
+			glm::radians(45.0f), //fov
+			float(ancho_px) / float(std::max(alto_px, 1)), //RA
+			0.5f, 50000.0f); //near,far
 
 		// Cielo: se dibuja PRIMERO. La vista pierde la traslacion (mat3 se
 		// queda solo con la rotacion), asi el cubo siempre esta centrado en el
 		// ojo y el cielo no se acerca al volar. Sin escribir profundidad
 		// (DepthMask false) todo lo que se dibuje despues lo tapa.
-		glDepthMask(GL_FALSE);
+		glDepthMask(GL_FALSE); //El cubo esta a 1m, lo desactivamos porq sino veriamos todo cielo
 		shader_cielo.use();
 		shader_cielo.set_uniform("uView", glm::mat4(glm::mat3(view)));
 		shader_cielo.set_uniform("uProjection", projection);
-		glBindTextureUnit(1, tex_cielo);
-		glBindVertexArray(cubo_cielo.vao());
-		glDrawElements(GL_TRIANGLES, cubo_cielo.count(), GL_UNSIGNED_INT, nullptr);
+		glBindTextureUnit(1, tex_cielo); //cubemap en casillero 1
+		glBindVertexArray(cubo_cielo.vao()); 
+		glDrawElements(GL_TRIANGLES, cubo_cielo.count(), GL_UNSIGNED_INT, nullptr); //dibujar
 		glDepthMask(GL_TRUE);
 
 		items.clear();
-		avion.collect(items);
+		avion.collect(items); //aca se llena la lista con las piezas del avion
 
+		//Avion
 		shader.use();
 		shader.set_uniform("uView", view);
 		shader.set_uniform("uProjection", projection);
 		shader.set_uniform("uLuzDir", kLuzDir);
 		shader.set_uniform("uCamPos", vp.eye);
-		shader.set_uniform("uTesela", 0.0f);	// el avion no lleva textura
-		for (const RenderItem& item : items) {
+		shader.set_uniform("uTesela", 0.0f);	//Esto se usa para el piso
+		for (const RenderItem& item : items) { //se recorre cada item a pintarsss
 			shader.set_uniform("uModel", item.model);
 			shader.set_uniform("uColor", item.color);
 			shader.set_uniform("uEspecular", item.especular);
@@ -448,13 +442,12 @@ int main()
 			glDrawElements(GL_TRIANGLES, aro.count(), GL_UNSIGNED_INT, nullptr);
 		}
 
-		// Piso de fondo y terreno: no se mueven, y comparten textura y uniforms;
-		// solo cambian la malla y el uModel.
+		// Piso de fondo y terreno: no se mueven, y comparten textura y uniforms
 		shader.set_uniform("uColor", glm::vec3(1.0f));	// el color lo da la textura
 		shader.set_uniform("uEspecular", glm::vec3(0.0f));
 		shader.set_uniform("uBrillo", 1.0f);
 		shader.set_uniform("uTesela", 50.0f);		// la foto se repite cada 50 m
-		glBindTextureUnit(0, tex_pasto);		// "para este dibujo, usa esta textura"
+		glBindTextureUnit(0, tex_pasto);		//En el casillero 0 pone el pasto
 		shader.set_uniform("uModel", modelo_piso);
 		glBindVertexArray(piso.vao());
 		glDrawElements(GL_TRIANGLES, piso.count(), GL_UNSIGNED_INT, nullptr);
@@ -463,9 +456,6 @@ int main()
 		glDrawElements(GL_TRIANGLES, terreno.count(), GL_UNSIGNED_INT, nullptr);
 
 		// HUD: segunda pasada, despues de toda la escena 3D.
-		// Datos del simulador pasados a unidades de aviacion (como en el ejemplo
-		// de la catedra): 1 m/s = 1,944 nudos y 1 m = 3,281 pies. En NED la z
-		// apunta hacia abajo, por eso la altitud es -z.
 		const dlfdm::AircraftState& estado = fdm.getState();
 		DatosHud datos;
 		datos.velocidad_kt = glm::length(estado.body_velocity) * 1.944f;
@@ -482,10 +472,10 @@ int main()
 
 		// Flecha al proximo aro (si queda alguno).
 		if (aro_siguiente < circuito::kCantidadAros) {
-			const glm::vec3 aro_mundo = circuito::centro_aro(aro_siguiente);
+			const glm::vec3 aro_mundo = circuito::centro_aro(aro_siguiente); //Donde esta el aro
 			// Mismo camino que un vertice: con view queda relativo a la camara
 			// (x derecha, y arriba); con projection, en la pantalla (NDC, -1 a 1).
-			const glm::vec4 aro_camara = view * glm::vec4(aro_mundo, 1.0f);
+			const glm::vec4 aro_camara = view * glm::vec4(aro_mundo, 1.0f); //Pasarlo a espacio camara
 			const glm::vec4 aro_clip = projection * aro_camara;
 			const bool en_pantalla = aro_clip.w > 0.0f &&
 						 std::abs(aro_clip.x / aro_clip.w) < 1.0f &&
@@ -499,8 +489,8 @@ int main()
 		hud.dibujar(ancho_px, alto_px, datos);
 		
 		// check and call events and swap the buffers
-		glfwSwapBuffers(window);
-		glfwPollEvents();
+		glfwSwapBuffers(window); //Swapear el front con el back
+		glfwPollEvents(); //Que paso desde eel ultimo frame
 	}
 	glDeleteTextures(1, &tex_pasto);
 	glDeleteTextures(1, &tex_cielo);

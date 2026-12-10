@@ -29,22 +29,21 @@ bool cargar_imagen(const std::string& ruta, Imagen& salida, bool voltear)
 	return true;
 }
 
-GLuint subir_textura(const Imagen& imagen)
+GLuint subir_textura(const Imagen& imagen) //PC -> GPU
 {
 	// 1. Crear la textura (vacia). "tex" es su nombre.
 	GLuint tex = 0;
 	glCreateTextures(GL_TEXTURE_2D, 1, &tex);
 
-	// 2. Reservar memoria: tamano, formato (RGB, 8 bits por canal) y cantidad
-	// de mipmaps (256 -> 128 -> ... -> 1 son 9 niveles).
+	// 2. Reservar memoria: tamano, formato (RGB, 8 bits por canal) y mipmaps
 	const int niveles = 1 + (int)std::floor(std::log2((float)std::max(imagen.ancho, imagen.alto)));
-	glTextureStorage2D(tex, niveles, GL_RGB8, imagen.ancho, imagen.alto);
+	glTextureStorage2D(tex, niveles, GL_RGB8, imagen.ancho, imagen.alto); //reserva lugar
 
 	// 3. Copiar los colores de la PC a la GPU. Los bytes vienen pegados, sin
 	// relleno entre filas.
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glTextureSubImage2D(tex, 0, 0, 0, imagen.ancho, imagen.alto,
-			    GL_RGB, GL_UNSIGNED_BYTE, imagen.rgb.data());
+			    GL_RGB, GL_UNSIGNED_BYTE, imagen.rgb.data()); //copia datos de la PC a la memoria de la GPU
 
 	// 4. Como se lee: versiones reducidas, filtros y repeticion en u y v.
 	glGenerateTextureMipmap(tex);
