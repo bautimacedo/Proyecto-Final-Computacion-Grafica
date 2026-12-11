@@ -183,6 +183,7 @@ void Hud::dibujar(int ancho, int alto, const DatosHud& datos)
 	}
 
 	glDisable(GL_DEPTH_TEST); //Deshabilitamos  depth test porq el HUD va por arriba de todo
+	glDisable(GL_CULL_FACE);	// el HUD es 2D: sus triangulos no tienen "atras"
 	shader_.use();
 	glBindVertexArray(vao_); //Elige los puntos del vao
 	glLineWidth(2.0f);	// lineas de 2 pixeles
@@ -203,4 +204,5 @@ void Hud::dibujar(int ancho, int alto, const DatosHud& datos)
 	pintar(glm::translate(orto, glm::vec3(2.0f, -2.0f, 0.0f)), glm::vec3(0.0f));
 	pintar(orto, glm::vec3(0.1f, 1.0f, 0.2f));	// verde HUD
 	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_CULL_FACE);
 }

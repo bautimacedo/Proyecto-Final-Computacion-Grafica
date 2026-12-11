@@ -8,15 +8,15 @@ namespace dlfdm {
 
 struct ControlInputs {
     float throttle;      // [0, 1]
-    float elevator;      // [rad] - pitch control
-    float aileron;       // [rad] - roll control
-    float rudder;        // [rad] - yaw control
+    float elevator;      // [rad] - cabeceo control
+    float aileron;       // [rad] - alabeo control
+    float rudder;        // [rad] - guiñada control
 };
 
-struct AircraftState {
-    glm::vec3 inertial_position;        // [m] - [x=north, y=east, z=down] Position (Inertial frame)
-    glm::vec3 body_velocity;            // [m/s] - [x=u, y=v, z=w] Velocity (Body frame)
-    glm::vec3 body_omega;               // [rad/s] - [x=p, y=q, z=r] Angular velocity (Body frame)
+struct AircraftState { //Esto devuelve el state
+    glm::vec3 inertial_position;        // [m] - [x=north, y=east, z=down]
+    glm::vec3 body_velocity;            // [m/s] - [x=u, y=v, z=w] Velocity 
+    glm::vec3 body_omega;               // [rad/s] - [x=p, y=q, z=r] Angular velocity 
 
     // Attitude (Euler angles)
     float phi;                          // [rad] - Roll angle

@@ -25,9 +25,9 @@
 #include "shader.h"
 #include "texture.h"
 
-static const char* kWindowTitle     = "OpenGL template project";
-static constexpr int kWindowWidth   = 800;
-static constexpr int kWindowHeight  = 600;
+static const char* kWindowTitle     = "Final Computacion Grafica";
+static constexpr int kWindowWidth   = 1280;
+static constexpr int kWindowHeight  = 720;
 static constexpr int kGLVerMajor    = 4;
 static constexpr int kGLVerMinor    = 6;
 
@@ -75,6 +75,7 @@ static const char* fs_source =
     "uniform float uTesela;\n" // metros que cubre una repeticion de la textura; 0 = sin textura
     "out vec4 FragColor;\n"
     "const float kAmbiente = 0.2;\n"
+    "const vec3  kSolColor = vec3(0.80, 0.78, 0.75);\n" // luz del sol: menos de 1 para que el blanco no sature, levemente calida
     "const vec3  kNieblaColor  = vec3(0.78, 0.83, 0.91);\n" // el celeste del horizonte del cielo
     "const float kNieblaInicio = 500.0;\n"  // metros: mas cerca, nada de niebla
     "const float kNieblaFin    = 6000.0;\n" // metros: mas lejos, todo niebla
@@ -90,7 +91,7 @@ static const char* fs_source =
     "        vec2 uv = vPosMundo.xz / uTesela;\n" // cada uTesela metros, u y v suben 1
     "        base = texture(uSuelo, uv).rgb;\n"
     "    }\n"
-    "    vec3 color = base * (kAmbiente + difusa) + uEspecular * espec;\n"
+    "    vec3 color = base * (kAmbiente + kSolColor * difusa) + uEspecular * kSolColor * espec;\n"
     // Niebla: cuanto mas lejos de la camara, mas se mezcla con el color del cielo.
     "    float distancia = length(uCamPos - vPosMundo);\n" //A cuantos mts de la camara esta el pixel
 	//Cuantos metros esta dentro del tramo / lo que mide el tramo entero = 0.50, esta en el 50% del tramo, por lo tanto 50% de niebla
@@ -118,8 +119,15 @@ static const char* fs_cielo_source =
     "in vec3 vDireccion;\n"
     "layout(binding = 1) uniform samplerCube uCielo;\n" //Carga el cubemap
     "out vec4 FragColor;\n"
+    "const vec3 kNieblaColor = vec3(0.78, 0.83, 0.91);\n" // el mismo que la niebla de la escena
     "void main() {\n"
-    "    FragColor = texture(uCielo, vDireccion);\n" // color del cielo en esa direccion
+    "    vec3 d = normalize(vDireccion);\n"
+    "    vec3 cielo = texture(uCielo, d).rgb;\n" // color del cielo en esa direccion
+    // Cerca del horizonte se mezcla con el color de la niebla: en el horizonte
+    // (d.y = 0) es todo niebla, y a unos 6 grados hacia arriba (d.y = 0.1) ya es
+    // todo cielo. Asi no se ve el borde entre el terreno lejano y el cubemap.
+    "    float t = clamp(d.y / 0.1, 0.0, 1.0);\n"
+    "    FragColor = vec4(mix(kNieblaColor, cielo, t), 1.0);\n"
     "}\n";
 
 // Direccion HACIA el sol, en coordenadas del mundo (el sol esta tan lejos
@@ -150,12 +158,14 @@ static float rampa(float valor, float objetivo, float paso)
 // Polling del teclado, una vez por cuadro: modifica los mandos del avion.
 // W/S elevador, A/D alerones, Q/E timon, Shift/Ctrl izquierdos motor.
 static void leer_controles(GLFWwindow* window, dlfdm::ControlInputs& c,
-			   const dlfdm::ControlInputs& trim, float dt)
+			   const dlfdm::ControlInputs& trim, const dlfdm::AircraftState& estado,
+			   float dt)
 {
-	const float kMaximo = glm::radians(6.0f);	//Cuanto puede rotar como maximo la superficie de control
+	const float kMaximo = glm::radians(6.0f);	//Cuanto puede rotar como maximo elevador y alerones
 	const float kIda    = glm::radians(12.0f);	//velocidad al apretar
 	const float kVuelta = glm::radians(24.0f);	//velocidad al soltar
 	const float kMotor  = 0.3f;			// fraccion de potencia por segundo
+	const float kMaximoTimon = glm::radians(12.0f);	// el timon tiene mas recorrido: guinar es lento
 
 	auto tecla = [window](int k) { return glfwGetKey(window, k) == GLFW_PRESS ? 1.0f : 0.0f; };
 
@@ -169,10 +179,22 @@ static void leer_controles(GLFWwindow* window, dlfdm::ControlInputs& c,
 	// Superficies: van hacia trim + desvio, y vuelven al trim al soltar.
 	c.elevator = rampa(c.elevator, trim.elevator + cabeceo * kMaximo,
 			   (cabeceo != 0.0f ? kIda : kVuelta) * dt);
-	c.aileron  = rampa(c.aileron, trim.aileron + alabeo * kMaximo,
-			   (alabeo != 0.0f ? kIda : kVuelta) * dt);
-	c.rudder   = rampa(c.rudder, trim.rudder + guinada * kMaximo,
+	c.rudder   = rampa(c.rudder, trim.rudder + guinada * kMaximoTimon,
 			   (guinada != 0.0f ? kIda : kVuelta) * dt);
+
+	if (guinada != 0.0f && alabeo == 0.0f) { //Si solo guiñamos
+		//Para guinar sin inclinarse, los alerones se mueven solos en contra
+		const float phi = std::atan2(std::sin(estado.phi), std::cos(estado.phi)); //angulo de alabeo
+		const float p   = estado.body_omega.x;	// velocidad de alabeo
+		const float kTope = glm::radians(10.0f); //tope de aleron
+		//Cuanto movemos el aleron para enderezar el avion - cuanto mas inclinado, mas aleron en contra
+		const float objetivo = std::clamp(trim.aileron - 2.0f * phi - 0.5f * p,
+						  trim.aileron - kTope, trim.aileron + kTope);
+		c.aileron = rampa(c.aileron, objetivo, 8.0f * kIda * dt);
+	} else {
+		c.aileron = rampa(c.aileron, trim.aileron + alabeo * kMaximo,
+				  (alabeo != 0.0f ? kIda : kVuelta) * dt);
+	}
 
 	// El motor no vuelve solo: queda donde se lo deja.
 	c.throttle = std::clamp(c.throttle + motor * kMotor * dt, 0.0f, 1.0f);
@@ -213,7 +235,10 @@ int main()
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, kGLVerMajor);
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, kGLVerMinor);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-	
+	// Antialiasing (MSAA): el framebuffer guarda 4 muestras por pixel y al
+	// final las promedia. Es supersampling hecho por la GPU.
+	glfwWindowHint(GLFW_SAMPLES, 4);
+
 	GLFWwindow* window = glfwCreateWindow(kWindowWidth,
 					      kWindowHeight,
 					      kWindowTitle, nullptr, nullptr);
@@ -332,11 +357,18 @@ int main()
 	double t_ultimo_print = t_inicio;
 
 	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_MULTISAMPLE);	// usar las 4 muestras pedidas con GLFW_SAMPLES
+	// Back-face culling: no rasterizar las caras que miran hacia atras
+	// (vertices en sentido horario en pantalla). Los objetos son cerrados y se
+	// ven desde afuera, asi que esas caras nunca se ven.
+	glEnable(GL_CULL_FACE);
+	glCullFace(GL_BACK);
+	glFrontFace(GL_CCW);		// "de frente" = antihorario
 
 	// Set GLFW callbacks
 	//glViewport(0, 0, kWindowWidth, kWindowHeight);
 	glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-	glfwSwapInterval(1);
+	glfwSwapInterval(1); //Activamos vsync para evitar screen tearing. Hacemos swap cuando el monitor termino de mostrar una imagen completa
 	
 	while(!glfwWindowShouldClose(window)){ //CADA VUELTA ES UN FRAME
 		// input
@@ -354,7 +386,7 @@ int main()
 		t_anterior = t_ahora; //actualiamos
 
 		// Teclado: actualiza los mandos antes de avanzar la fisica.
-		leer_controles(window, controles, trim.controls, (float)dt_cuadro);
+		leer_controles(window, controles, trim.controls, fdm.getState(), (float)dt_cuadro);
 
 		while (acumulador >= kPasoFisica) {
 			fdm.update(controles);
@@ -385,6 +417,7 @@ int main()
 						   avion.adelante(), avion.arriba());
 
 		//Traslada todo para que la camara quede en el origen
+		//Funcion libreria GLM
 		const glm::mat4 view = glm::lookAt(vp.eye, vp.center, vp.up);
 
 		// Projection: la misma para las 3 camaras. Se arma en cada cuadro con
@@ -403,6 +436,7 @@ int main()
 		// ojo y el cielo no se acerca al volar. Sin escribir profundidad
 		// (DepthMask false) todo lo que se dibuje despues lo tapa.
 		glDepthMask(GL_FALSE); //El cubo esta a 1m, lo desactivamos porq sino veriamos todo cielo
+		glDisable(GL_CULL_FACE);	// el cubo se ve desde ADENTRO: con culling desapareceria
 		shader_cielo.use();
 		shader_cielo.set_uniform("uView", glm::mat4(glm::mat3(view)));
 		shader_cielo.set_uniform("uProjection", projection);
@@ -410,6 +444,7 @@ int main()
 		glBindVertexArray(cubo_cielo.vao()); 
 		glDrawElements(GL_TRIANGLES, cubo_cielo.count(), GL_UNSIGNED_INT, nullptr); //dibujar
 		glDepthMask(GL_TRUE);
+		glEnable(GL_CULL_FACE);
 
 		items.clear();
 		avion.collect(items); //aca se llena la lista con las piezas del avion
